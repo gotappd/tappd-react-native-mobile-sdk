@@ -4,6 +4,9 @@
 
 import type { CountdownSettings } from '../iamCountdown';
 import type { ImageShape } from '../iamImageShape';
+import type { IamDeliveredGame, WheelBlockConfig } from '../iamGames';
+
+export type { IamDeliveredGame, IamGameResult, WheelBlockConfig } from '../iamGames';
 
 export type InAppMessageType =
   | 'banner'
@@ -21,7 +24,19 @@ export type NotificationAnimationDirection = 'up' | 'down' | 'left' | 'right';
 
 export type Alignment = 'left' | 'center' | 'right' | 'full' | 'justify';
 
-export type BlockType = 'image' | 'text' | 'button' | 'html' | 'row' | 'form' | 'input' | 'spacer' | 'countdown';
+export type BlockType =
+  | 'image'
+  | 'text'
+  | 'button'
+  | 'html'
+  | 'row'
+  | 'form'
+  | 'input'
+  | 'spacer'
+  | 'countdown'
+  | 'wheel'
+  | 'scratch'
+  | 'giftbox';
 
 export interface SpacingConfig {
   padding?: number;
@@ -58,7 +73,16 @@ export interface TextBlockConfig extends SpacingConfig {
   color?: string;
 }
 
-export type ButtonActionType = 'none' | 'close' | 'track_event' | 'update_profile' | 'link';
+export type ButtonActionType =
+  | 'none'
+  | 'close'
+  | 'track_event'
+  | 'update_profile'
+  | 'link'
+  /** Starts the message's game block (spin, open a random gift box, clear the scratch cover). */
+  | 'play_game'
+  /** Copies `[[game.code]]`; the label reads "Copied" for 2s. */
+  | 'copy_code';
 
 export interface ButtonAction {
   type: ButtonActionType;
@@ -101,6 +125,34 @@ export interface CountdownBlockConfig extends SpacingConfig, CountdownSettings {
   /** What shows at zero: a message (default), the timer at zero, or nothing. */
   expiredBehavior?: 'text' | 'zero' | 'hide';
   expiredText?: string;
+}
+
+export interface ScratchBlockConfig extends SpacingConfig {
+  width?: number;
+  height?: number;
+  coverColor?: string;
+  coverImage?: string;
+  coverText?: string;
+  coverTextColor?: string;
+  revealBackground?: string;
+  revealTextColor?: string;
+  /** Default '[[game.prize]]'. */
+  revealText?: string;
+  /** Share scratched before the rest clears, 0.2..0.9, default 0.5. */
+  threshold?: number;
+  borderRadius?: number;
+  alignment?: 'left' | 'center' | 'right';
+}
+
+export interface GiftBoxBlockConfig extends SpacingConfig {
+  /** 2..6, default 3. */
+  count?: number;
+  /** px per box, default 84. */
+  size?: number;
+  boxColor?: string;
+  ribbonColor?: string;
+  revealTextColor?: string;
+  alignment?: 'left' | 'center' | 'right';
 }
 
 export interface RowBlockConfig {
@@ -185,6 +237,9 @@ export interface BlockConfig {
   input?: InputField;
   spacer?: SpacerBlockConfig;
   countdown?: CountdownBlockConfig;
+  wheel?: WheelBlockConfig;
+  scratch?: ScratchBlockConfig;
+  giftbox?: GiftBoxBlockConfig;
 }
 
 export interface Block {
@@ -287,6 +342,8 @@ export interface InAppMessageConfig {
   triggerConfig?: TriggerConfig;
   expirationConfig?: ExpirationConfig;
   version?: string;
+  /** Game prizes for wheel / scratch / giftbox blocks. `result` is set once played. */
+  game?: IamDeliveredGame;
 }
 
 export interface InAppMessage {

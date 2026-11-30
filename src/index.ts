@@ -17,6 +17,12 @@ import {
   syncIdentifyMerge,
 } from './attributionStore';
 import { sortInAppMessagesByPriority } from './iamDisplayPriority';
+import {
+  parsePlayResponse,
+  registerIamGameClient,
+  type IamGameBlockType,
+  type IamGameResult,
+} from './iamGames';
 import type { GeofenceTrigger, LatLng, TappdGeofenceList } from './geofences';
 import { LIVE_ACTIVITY_EVENTS, pendingKey, type LiveActivityEndedEvent, type LiveActivityTokenEvent } from './liveActivities';
 export interface TappdConfig {
@@ -130,6 +136,12 @@ export class TappdSDK {
     if (!this.appId) {
       throw new Error('App ID is required');
     }
+
+    // Game blocks in MessageRenderer call /play through this instance.
+    registerIamGameClient({
+      play: (messageId, gameType) => this.playInAppGame(messageId, gameType),
+      track: (messageId, eventType, metadata) => this.trackMessageEvent(messageId, eventType, metadata),
+    });
 
     // Initialize asynchronously
     this.initialize();
@@ -2299,6 +2311,62 @@ export class TappdSDK {
   }
 
   /**
+   * Draw the prize for an IAM game block (wheel / scratch / giftbox). The server picks the
+   * prize once per message; retries return the same result. MessageRenderer calls this for
+   * you; use it only for custom game UI.
+   */
+  async playInAppGame(messageId: string, gameType?: IamGameBlockType | null): Promise<IamGameResult> {
+    const userId = this.currentUserId || this.anonymousId;
+    const externalId = await this.getExternalId();
+    const response = await fetch(`${this.apiUrl}/in-app-messages/${encodeURIComponent(messageId)}/play`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-App-Id': this.appId,
+      },
+      body: JSON.stringify({
+        anonymousId: this.anonymousId,
+        userId,
+        external_id: externalId || undefined,
+        gameType: gameType || undefined,
+      }),
+    });
+    let json: any = null;
+    try {
+      json = await response.json();
+    } catch {
+      json = null;
+    }
+    if (!response.ok) {
+      this.log('[Tappd SDK] Play game failed:', response.status, json);
+      throw new Error(json?.message || `Request failed: ${response.status}`);
+    }
+    const result = parsePlayResponse(json);
+
+    // Keep a cached copy in step so a re-render shows the played state.
+    const cached = this.messageCache.get(messageId);
+    if (cached?.config?.game) {
+      cached.config.game.result = {
+        prizeIndex: result.prizeIndex,
+        label: result.label,
+        code: result.code,
+        message: result.message,
+      };
+      this.saveMessageCache().catch(() => {});
+    }
+
+    if (!result.alreadyPlayed) {
+      this.trackMessageEvent(messageId, 'game_played', {
+        gameType: gameType || undefined,
+        prizeIndex: result.prizeIndex,
+        prize: result.label,
+        won: !!result.code,
+      }).catch(() => {});
+    }
+    return result;
+  }
+
+  /**
    * Mark message as dismissed
    */
   private async markMessageDismissed(messageId: string): Promise<void> {
@@ -2610,6 +2678,8 @@ export class TappdSDK {
     text: string,
     action?: any
   ): Promise<void> {
+    // MessageRenderer runs game buttons itself (and tracks the click).
+    if (action?.type === 'play_game' || action?.type === 'copy_code') return;
     await this.trackMessageEvent(messageId, 'clicked', {
       buttonText: text,
       buttonLink: link,
@@ -2727,6 +2797,10 @@ export {
 } from './renderers/MessageRenderer';
 export type { MessageRendererProps } from './renderers/MessageRenderer';
 export type { InAppMessage, InAppMessageConfig } from './types/inAppMessage';
+export { IamGameProvider, useIamGame } from './renderers/GameBlocks';
+export type { OnPlayGame, IamGameController } from './renderers/GameBlocks';
+export { setIamClipboard, fillGameTokens } from './iamGames';
+export type { IamGameResult, IamDeliveredGame, IamGameBlockType, IamClipboardWriter } from './iamGames';
 
 export default TappdSDK;
 

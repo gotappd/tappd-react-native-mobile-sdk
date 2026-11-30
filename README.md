@@ -269,6 +269,19 @@ If the push is “received” (tray) but nothing syncs until you open the app fr
 
 See also `packages/shared/PUSH_IAM.md` for the full payload contract.
 
+### In-app message games (wheel, scratch card, gift boxes)
+
+`MessageRenderer` plays game blocks for you: the server draws the prize, the device animates to it, and `[[game.prize]]` / `[[game.code]]` / `[[game.message]]` fill in on every page once it's revealed. Pass `onNavigatePage` and `currentPageIndex` so the message can move to the reveal page.
+
+The SDK adds no native dependencies. The **Copy code** button opens the share sheet unless you give it a clipboard:
+
+```typescript
+import Clipboard from '@react-native-clipboard/clipboard';
+import { setIamClipboard } from '@tappd/react-native-sdk';
+
+setIamClipboard((text) => Clipboard.setString(text));
+```
+
 ## API Reference
 
 ### Core Methods

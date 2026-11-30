@@ -16,6 +16,7 @@ import {
   PanResponder,
 } from 'react-native';
 import { BlockRendererComponent as BlockRenderer, isSoleFullHtmlDocumentBlock } from './BlockRenderer';
+import { IamGameProvider, type OnPlayGame } from './GameBlocks';
 import type {
   InAppMessage,
   InAppMessageConfig,
@@ -121,6 +122,27 @@ export interface MessageRendererProps {
   onFormSubmit?: (messageId: string, formData: Record<string, any>, submitAction?: any) => void | Promise<void>;
   onNavigatePage?: (messageId: string, pageIndex: number) => void;
   currentPageIndex?: number;
+  /**
+   * Game blocks (wheel / scratch / giftbox) call the SDK's `/play` endpoint by default.
+   * Pass this to draw the prize yourself (e.g. in a preview).
+   */
+  onPlayGame?: OnPlayGame;
+}
+
+/** Game state sits above the per-page render so it survives page changes. */
+function withIamGame(Inner: (props: MessageRendererProps) => React.ReactElement | null) {
+  return function IamGameRenderer(props: MessageRendererProps) {
+    return (
+      <IamGameProvider
+        message={props.message}
+        currentPageIndex={props.currentPageIndex}
+        onNavigatePage={props.onNavigatePage}
+        onPlayGame={props.onPlayGame}
+      >
+        <Inner {...props} />
+      </IamGameProvider>
+    );
+  };
 }
 
 function blockHandlers(
@@ -372,6 +394,8 @@ function PartitionedScrollBody({
       <ScrollView
         style={scrollViewStyle}
         nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
         contentContainerStyle={{
           paddingTop: topInset + topEdgePx,
           paddingBottom: bottomInset + bottomEdgePx,
@@ -476,7 +500,7 @@ function ModalCardSurface({
 /**
  * Banner Renderer Component
  */
-export function BannerRenderer({
+function BannerRendererView({
   message,
   onDismiss,
   onButtonClick,
@@ -632,7 +656,7 @@ export function BannerRenderer({
 /**
  * Popup Renderer Component
  */
-export function PopupRenderer({ message, onDismiss, onButtonClick, onFormSubmit, onNavigatePage, currentPageIndex }: MessageRendererProps) {
+function PopupRendererView({ message, onDismiss, onButtonClick, onFormSubmit, onNavigatePage, currentPageIndex }: MessageRendererProps) {
   const config = message.config;
   const pageIndex = currentPageIndex !== undefined ? currentPageIndex : 0;
   const blocks = getBlocks(config, pageIndex);
@@ -747,7 +771,7 @@ export function PopupRenderer({ message, onDismiss, onButtonClick, onFormSubmit,
 /**
  * Modal Renderer Component (similar to popup but larger)
  */
-export function ModalRenderer({ message, onDismiss, onButtonClick, onFormSubmit, onNavigatePage, currentPageIndex }: MessageRendererProps) {
+function ModalRendererView({ message, onDismiss, onButtonClick, onFormSubmit, onNavigatePage, currentPageIndex }: MessageRendererProps) {
   const config = message.config;
   const pageIndex = currentPageIndex !== undefined ? currentPageIndex : 0;
   const blocks = getBlocks(config, pageIndex);
@@ -861,7 +885,7 @@ export function ModalRenderer({ message, onDismiss, onButtonClick, onFormSubmit,
 /**
  * Full Screen Renderer Component
  */
-export function FullScreenRenderer({ message, onDismiss, onButtonClick, onFormSubmit, onNavigatePage, currentPageIndex }: MessageRendererProps) {
+function FullScreenRendererView({ message, onDismiss, onButtonClick, onFormSubmit, onNavigatePage, currentPageIndex }: MessageRendererProps) {
   const config = message.config;
   const pageIndex = currentPageIndex !== undefined ? currentPageIndex : 0;
   const blocks = getBlocks(config, pageIndex);
@@ -960,7 +984,7 @@ export function FullScreenRenderer({ message, onDismiss, onButtonClick, onFormSu
  * Uses a transparent Modal so the toast overlays the full screen even when MessageRenderer
  * is mounted inside a nested/clipped View.
  */
-export function NotificationRenderer({
+function NotificationRendererView({
   message,
   onDismiss,
   onButtonClick,
@@ -1116,6 +1140,12 @@ export function NotificationRenderer({
   );
 }
 
+export const BannerRenderer = withIamGame(BannerRendererView);
+export const PopupRenderer = withIamGame(PopupRendererView);
+export const ModalRenderer = withIamGame(ModalRendererView);
+export const FullScreenRenderer = withIamGame(FullScreenRendererView);
+export const NotificationRenderer = withIamGame(NotificationRendererView);
+
 /**
  * Render a message based on its type.
  * For multi-page IAM, keep `currentPageIndex` in app state and pass `onNavigatePage` to update it.
@@ -1127,6 +1157,7 @@ export function MessageRenderer({
   onFormSubmit,
   onNavigatePage,
   currentPageIndex,
+  onPlayGame,
 }: MessageRendererProps) {
   const config = message.config;
   const messageType = getEffectiveMessageType(config);
@@ -1141,6 +1172,7 @@ export function MessageRenderer({
           onFormSubmit={onFormSubmit}
           onNavigatePage={onNavigatePage}
           currentPageIndex={currentPageIndex}
+          onPlayGame={onPlayGame}
         />
       );
     case 'popup':
@@ -1152,6 +1184,7 @@ export function MessageRenderer({
           onFormSubmit={onFormSubmit}
           onNavigatePage={onNavigatePage}
           currentPageIndex={currentPageIndex}
+          onPlayGame={onPlayGame}
         />
       );
     case 'modal':
@@ -1163,6 +1196,7 @@ export function MessageRenderer({
           onFormSubmit={onFormSubmit}
           onNavigatePage={onNavigatePage}
           currentPageIndex={currentPageIndex}
+          onPlayGame={onPlayGame}
         />
       );
     case 'full_screen':
@@ -1174,6 +1208,7 @@ export function MessageRenderer({
           onFormSubmit={onFormSubmit}
           onNavigatePage={onNavigatePage}
           currentPageIndex={currentPageIndex}
+          onPlayGame={onPlayGame}
         />
       );
     case 'notification':
@@ -1185,6 +1220,7 @@ export function MessageRenderer({
           onFormSubmit={onFormSubmit}
           onNavigatePage={onNavigatePage}
           currentPageIndex={currentPageIndex}
+          onPlayGame={onPlayGame}
         />
       );
     default:
@@ -1196,6 +1232,7 @@ export function MessageRenderer({
           onFormSubmit={onFormSubmit}
           onNavigatePage={onNavigatePage}
           currentPageIndex={currentPageIndex}
+          onPlayGame={onPlayGame}
         />
       );
   }

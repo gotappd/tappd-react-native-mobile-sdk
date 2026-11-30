@@ -21,6 +21,7 @@ import RenderHTML from 'react-native-render-html';
 import type { Block, InputField, SpacingConfig, FormBlockConfig } from '../types/inAppMessage';
 import { countdownParts, countdownSpokenText, resolveCountdownEnd } from '../iamCountdown';
 import { fitImageCorners, imageShapeCorners, imageShapeIsSquareCrop } from '../iamImageShape';
+import { GiftBoxBlock, ScratchBlock, WheelBlock, copyGameCode, useIamGame } from './GameBlocks';
 
 /**
  * Resolve react-native-webview without a top-level named ESM import.
@@ -238,7 +239,12 @@ export function ImageBlock({ block }: { block: Block }) {
 
 export function TextBlock({ block }: { block: Block }) {
   const config = block.config.text;
+  const game = useIamGame();
   if (!config || !config.content) {
+    return null;
+  }
+  const content = game ? game.fill(config.content) : config.content;
+  if (!content) {
     return null;
   }
 
@@ -258,16 +264,31 @@ export function TextBlock({ block }: { block: Block }) {
 
   return (
     <View style={[styles.blockContainer, { alignItems: alignItemsFor(alignment) }, spacingStyle(config)]}>
-      <Text style={[styles.text, textStyle]}>{config.content}</Text>
+      <Text style={[styles.text, textStyle]}>{content}</Text>
     </View>
   );
 }
 
 export function ButtonBlock({ block, onButtonClick }: BlockRendererProps) {
   const config = block.config.button;
+  const game = useIamGame();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
   if (!config || !config.text) {
     return null;
   }
+  const actionType = config.action?.type;
+  const isGameAction = actionType === 'play_game' || actionType === 'copy_code';
+  const label = copied ? 'Copied' : game ? game.fill(config.text) : config.text;
+  const revealedCode = game && game.state.phase === 'revealed' ? game.state.result?.code || '' : '';
+  const gameDisabled =
+    !!game &&
+    ((actionType === 'play_game' && (game.state.phase !== 'idle' || !game.game)) ||
+      (actionType === 'copy_code' && !revealedCode));
 
   const buttonStyle: any = {
     backgroundColor: config.backgroundColor || '#007AFF',
@@ -285,6 +306,21 @@ export function ButtonBlock({ block, onButtonClick }: BlockRendererProps) {
 
   const handlePress = () => {
     const link = config.link || '#';
+    if (isGameAction) {
+      // Handled here, not by the host: a host that closes the message on click would end the game.
+      if (!game) return;
+      game.track('clicked', { buttonText: label, buttonLink: link, actionType });
+      if (actionType === 'play_game') {
+        game.start();
+        return;
+      }
+      if (revealedCode) {
+        copyGameCode(revealedCode).then((how) => {
+          if (how === 'copied') setCopied(true);
+        });
+      }
+      return;
+    }
     if (onButtonClick) {
       onButtonClick(link, config.text || '', config.action);
       return;
@@ -296,8 +332,15 @@ export function ButtonBlock({ block, onButtonClick }: BlockRendererProps) {
 
   return (
     <View style={[styles.blockContainer, { alignItems: alignItemsFor(a) }, spacingStyle(config)]}>
-      <TouchableOpacity style={[styles.button, buttonStyle]} onPress={handlePress} activeOpacity={0.8}>
-        <Text style={[styles.buttonText, textStyle]}>{config.text}</Text>
+      <TouchableOpacity
+        style={[styles.button, buttonStyle, gameDisabled ? { opacity: 0.6 } : null]}
+        onPress={handlePress}
+        activeOpacity={0.8}
+        disabled={gameDisabled}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: gameDisabled }}
+      >
+        <Text style={[styles.buttonText, textStyle]}>{label}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -386,8 +429,10 @@ export function HtmlBlock({
   block: Block;
   htmlFillViewport?: boolean;
 }) {
-  const config = block.config.html;
+  const rawConfig = block.config.html;
+  const game = useIamGame();
   const { width, height: windowHeight } = useWindowDimensions();
+  const config = rawConfig && game ? { ...rawConfig, content: game.fill(rawConfig.content || '', true) } : rawConfig;
 
   const isFullDoc = !!config?.content && isFullHtmlDocument(config.content);
   // Match mockup: full documents fill the screen; never content-auto-height.
@@ -644,7 +689,7 @@ function SelectModalField({
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setOpen(false)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-            <ScrollView style={{ maxHeight: 320 }}>
+            <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
               {opts.map((opt) => (
                 <TouchableOpacity
                   key={opt}
@@ -952,6 +997,12 @@ export function BlockRendererComponent({
       return <SpacerBlock block={block} />;
     case 'countdown':
       return <CountdownBlock block={block} />;
+    case 'wheel':
+      return <WheelBlock block={block} />;
+    case 'scratch':
+      return <ScratchBlock block={block} />;
+    case 'giftbox':
+      return <GiftBoxBlock block={block} />;
     default:
       return null;
   }

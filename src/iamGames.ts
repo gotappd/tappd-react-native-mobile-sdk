@@ -22,7 +22,8 @@ export interface IamGameResult {
 
 /** `config.game` as delivered to the SDK (odds and discount ids are stripped server side). */
 export interface IamDeliveredGame {
-  prizes: Array<{ label: string; message?: string }>;
+  /** `win`: "Counts as a win" (styling v2). Unset = a win when the result has a code. */
+  prizes: Array<{ label: string; message?: string; win?: boolean }>;
   revealPageIndex?: number;
   autoAdvanceMs?: number;
   result?: IamGameResult | null;
@@ -73,7 +74,11 @@ export function readIamGame(config: any): IamDeliveredGame | null {
   if (!g || typeof g !== 'object' || !Array.isArray(g.prizes) || g.prizes.length === 0) return null;
   const prizes = g.prizes
     .filter((p: any) => p && typeof p === 'object')
-    .map((p: any) => ({ label: String(p.label ?? ''), message: p.message != null ? String(p.message) : undefined }));
+    .map((p: any) => ({
+      label: String(p.label ?? ''),
+      message: p.message != null ? String(p.message) : undefined,
+      win: typeof p.win === 'boolean' ? p.win : undefined,
+    }));
   if (!prizes.length) return null;
   const rpi = Number(g.revealPageIndex);
   const ms = Number(g.autoAdvanceMs);
@@ -121,6 +126,55 @@ export function findFirstGameBlock(config: any): { id: string; type: IamGameBloc
   return walk(config?.blocks);
 }
 
+/**
+ * Confetti only celebrates a win: `prize.win === true`, or `win` unset and the result
+ * carries a code.
+ */
+export function isIamGameWin(game: IamDeliveredGame | null | undefined, result: IamGameResult | null | undefined): boolean {
+  if (!result) return false;
+  const win = game?.prizes?.[result.prizeIndex]?.win;
+  if (win === true) return true;
+  if (win === false) return false;
+  return !!result.code;
+}
+
+// ---------------------------------------------------------------------------
+// Styling v2 (shared by wheel, scratch and giftbox). Every field is optional; a missing
+// field keeps the v1 look.
+// ---------------------------------------------------------------------------
+
+export type IamGameShadow = 'none' | 'soft' | 'lifted';
+
+export interface IamGameStyleConfig {
+  /** Burst on reveal, only when the prize is a win. v1 default false. */
+  confetti?: boolean;
+  /** 1..6 hex colors. */
+  confettiColors?: string[];
+  /** v1 default 'none' in this SDK. */
+  shadow?: IamGameShadow;
+}
+
+export const DEFAULT_CONFETTI_COLORS = ['#F43F5E', '#F59E0B', '#10B981', '#3B82F6', '#A855F7'];
+
+/** Parses #rgb / #rrggbb; null for anything else. */
+export function parseHexColor(hex: unknown): [number, number, number] | null {
+  const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+/** Linear mix of two hex colors (t = 0 → a, 1 → b). Falls back to `a` when either isn't hex. */
+export function mixHexColors(a: string, b: string, t: number): string {
+  const ca = parseHexColor(a);
+  const cb = parseHexColor(b);
+  if (!ca || !cb) return a;
+  const k = Math.max(0, Math.min(1, t));
+  const ch = (i: number) => Math.round(ca[i] + (cb[i] - ca[i]) * k).toString(16);
+  const pad = (x: string) => (x.length < 2 ? `0${x}` : x);
+  return `#${pad(ch(0))}${pad(ch(1))}${pad(ch(2))}`;
+}
+
 // ---------------------------------------------------------------------------
 // Tokens
 // ---------------------------------------------------------------------------
@@ -150,7 +204,7 @@ export function fillGameTokens(text: string, result: IamGameResult | null, html 
 // Angles are degrees clockwise from 12 o'clock, where the pointer sits.
 // ---------------------------------------------------------------------------
 
-export interface WheelBlockConfig {
+export interface WheelBlockConfig extends IamGameStyleConfig {
   size?: number;
   colors?: string[];
   textColor?: string;
@@ -158,6 +212,22 @@ export interface WheelBlockConfig {
   pointerColor?: string;
   alignment?: 'left' | 'center' | 'right';
   padding?: number;
+  /** Styling v2. Rim width, 2..14 units of a 200-unit wheel (v1: 3). Slice radius = 100 - rimWidth. */
+  rimWidth?: number;
+  /** Bulbs on the rim; they chase while spinning. */
+  rimLights?: boolean;
+  /** Default '#FDE68A'. */
+  lightColor?: string;
+  /** Up to 6 chars, e.g. 'SPIN'. Hub radius grows from 12 to 22 with text or an image. */
+  hubText?: string;
+  /** Default borderColor. */
+  hubColor?: string;
+  /** Default pointerColor. */
+  hubTextColor?: string;
+  /** Logo URL; replaces hubText. */
+  hubImage?: string;
+  /** 2..10, default 4.5. */
+  spinSeconds?: number;
 }
 
 export const DEFAULT_WHEEL_COLORS = ['#111827', '#F3F4F6'];

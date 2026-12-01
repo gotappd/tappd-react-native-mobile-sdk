@@ -4,9 +4,9 @@
 
 import type { CountdownSettings } from '../iamCountdown';
 import type { ImageShape } from '../iamImageShape';
-import type { IamDeliveredGame, WheelBlockConfig } from '../iamGames';
+import type { IamDeliveredGame, IamGameStyleConfig, WheelBlockConfig } from '../iamGames';
 
-export type { IamDeliveredGame, IamGameResult, WheelBlockConfig } from '../iamGames';
+export type { IamDeliveredGame, IamGameResult, IamGameShadow, IamGameStyleConfig, WheelBlockConfig } from '../iamGames';
 
 export type InAppMessageType =
   | 'banner'
@@ -127,7 +127,7 @@ export interface CountdownBlockConfig extends SpacingConfig, CountdownSettings {
   expiredText?: string;
 }
 
-export interface ScratchBlockConfig extends SpacingConfig {
+export interface ScratchBlockConfig extends SpacingConfig, IamGameStyleConfig {
   width?: number;
   height?: number;
   coverColor?: string;
@@ -142,9 +142,39 @@ export interface ScratchBlockConfig extends SpacingConfig {
   threshold?: number;
   borderRadius?: number;
   alignment?: 'left' | 'center' | 'right';
+  // Styling v2 — all optional; missing = v1 look.
+  /** Default 'rounded' (uses borderRadius). 'circle' uses the width for both sides. */
+  shape?: 'rectangle' | 'rounded' | 'pill' | 'ticket' | 'circle';
+  /** Stretch to the message width, keeping width:height. */
+  fullWidth?: boolean;
+  coverStyle?: 'solid' | 'gradient' | 'foil';
+  /** Second gradient / foil color. */
+  coverColor2?: string;
+  coverPattern?: 'none' | 'dots' | 'stripes' | 'sparkle';
+  /** Up to 4 chars (emoji) above the cover text. */
+  coverIcon?: string;
+  coverSubtext?: string;
+  /** px 12..40; auto when unset. */
+  coverTextSize?: number;
+  /** px 0..8, default 0. */
+  borderWidth?: number;
+  borderColor?: string;
+  borderStyle?: 'solid' | 'dashed';
+  /** Background image of the prize side. */
+  revealImage?: string;
+  /** px 12..48; auto when unset. */
+  revealTextSize?: number;
+  /** Small line under the prize; tokens filled like revealText. */
+  revealSubtext?: string;
+  /** Code chip under the prize; tap to copy. */
+  showCode?: boolean;
+  /** 8% / 13% / 20% of the short side. */
+  brushSize?: 'small' | 'medium' | 'large';
+  /** Idle animation until the first scratch. */
+  hint?: 'none' | 'shine' | 'swipe';
 }
 
-export interface GiftBoxBlockConfig extends SpacingConfig {
+export interface GiftBoxBlockConfig extends SpacingConfig, IamGameStyleConfig {
   /** 2..6, default 3. */
   count?: number;
   /** px per box, default 84. */
@@ -153,6 +183,23 @@ export interface GiftBoxBlockConfig extends SpacingConfig {
   ribbonColor?: string;
   revealTextColor?: string;
   alignment?: 'left' | 'center' | 'right';
+  // Styling v2 — all optional; missing = v1 look.
+  /** 2..6 colors cycled per box; overrides boxColor. */
+  boxColors?: string[];
+  boxMark?: 'none' | 'question' | 'number';
+  /** Default '#FFFFFF'. */
+  markColor?: string;
+  /** Staggered per box. */
+  idleAnimation?: 'none' | 'wiggle' | 'float' | 'pulse';
+  /** px 4..40, default 12. */
+  gap?: number;
+  revealStyle?: 'text' | 'badge';
+  /** Badge fill, default '#111827'. */
+  revealBackground?: string;
+  /** Code line in the badge. */
+  showCode?: boolean;
+  /** Fade unpicked boxes. Default true. */
+  dimOthers?: boolean;
 }
 
 export interface RowBlockConfig {

@@ -851,59 +851,77 @@ For detailed endpoint documentation, see [API_ENDPOINTS.md](../API_ENDPOINTS.md)
 
 ## Geofencing
 
-Create geofences in the Tappd dashboard (**Audience → Geofences**). When someone enters, leaves or stays in one, Tappd records `geofence.entered`, `geofence.exited` or `geofence.dwelled` with `geofenceId`, `geofenceName` and the properties you set, so you can start journeys and build segments from visits.
+Create geofences in Tappd (**Audience → Geofences**). When a customer enters, leaves or stays in one, Tappd records `geofence.entered`, `geofence.exited` or `geofence.dwelled` with `geofenceId`, `geofenceName` and the properties you set on the geofence. Use these events to start journeys and build segments.
 
-The SDK tells your app **which** geofences to watch and **records** the crossings. Watching regions on the device is done by a location library your app already uses (it needs "Always" location permission to work in the background). Phones can only watch a few regions at a time (iOS: 20 per app), so Tappd returns the nearest ones and tells you when to fetch again.
+`tappd.geofencing` picks the geofences to watch, keeps them up to date and sends the crossings. A phone watches only about 20 regions per app, so the SDK watches the nearest ones. It fetches again after the device moves far enough, and at least every 12 hours. It also times dwell, so your location library only reports entries and exits.
 
-```ts
-import { shouldRefreshGeofences } from '@tappd/react-native-sdk';
+### With expo-location
 
-// `tappd` is your `new TappdSDK({ appId })` instance.
-const { geofences, resyncAfterMeters } = await tappd.getGeofences({ latitude, longitude });
-// …register `geofences` with your region-monitoring library…
+[`expo-location`](https://docs.expo.dev/versions/latest/sdk/location/) works in Expo and in bare React Native apps with Expo modules. Install `expo-location` and `expo-task-manager`, and set up background location as their docs describe. The SDK doesn't depend on them: you pass the modules in.
 
-// When your library reports a crossing:
-await tappd.reportGeofenceEvent(geofenceId, 'enter', { latitude, longitude }); // or 'exit' / 'dwell'
-
-// On significant location changes, refetch once the device has moved far enough:
-if (shouldRefreshGeofences(lastFetchPosition, currentPosition, resyncAfterMeters)) { /* fetch again */ }
-```
-
-### Example with expo-location
-
-[`expo-location`](https://docs.expo.dev/versions/latest/sdk/location/) works in Expo and bare React Native apps (with `expo-task-manager`). It reports enter and exit; for `dwell`, start a timer on enter and report `dwell` after the geofence's `dwellSeconds` if no exit arrived.
+At the top level of your entry file (`index.js`), not inside a component, so the task exists when the phone wakes the app for a crossing:
 
 ```ts
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import { defineExpoGeofenceTask } from '@tappd/react-native-sdk';
 import { tappd } from './tappd'; // your shared `new TappdSDK({ appId })` instance
 
-const TASK = 'tappd-geofences';
+defineExpoGeofenceTask(TaskManager, Location, () => tappd);
+```
 
-TaskManager.defineTask(TASK, async ({ data, error }: any) => {
-  if (error || !data) return;
-  const trigger = data.eventType === Location.GeofencingEventType.Enter ? 'enter' : 'exit';
-  await tappd.reportGeofenceEvent(data.region.identifier, trigger);
-});
+With Expo Router, put this in your own entry file instead of a layout: import it first, then `expo-router/entry`, and point `main` in `package.json` to that file. If your app creates the SDK later, the last argument can be an async function that creates it.
+
+Then start geofencing on every app launch, once the customer has given location permission:
+
+```ts
+import * as Location from 'expo-location';
+import { createExpoGeofenceMonitor } from '@tappd/react-native-sdk';
 
 export async function startGeofencing() {
   const fg = await Location.requestForegroundPermissionsAsync();
-  const bg = await Location.requestBackgroundPermissionsAsync();
+  const bg = await Location.requestBackgroundPermissionsAsync(); // "Always", for crossings while the app is closed
   if (fg.status !== 'granted' || bg.status !== 'granted') return;
-  const here = await Location.getCurrentPositionAsync({});
-  const { geofences } = await tappd.getGeofences(here.coords);
-  await Location.startGeofencingAsync(TASK, geofences.map((g) => ({
-    identifier: g.id,
-    latitude: g.latitude,
-    longitude: g.longitude,
-    radius: g.radius,
-    notifyOnEnter: g.triggers.enter || g.triggers.dwell,
-    notifyOnExit: g.triggers.exit || g.triggers.dwell,
-  })));
+  await tappd.geofencing.start(createExpoGeofenceMonitor(Location));
 }
 ```
 
-Calling `startGeofencingAsync` again with the same task replaces the watched regions, so call `startGeofencing()` again whenever `shouldRefreshGeofences` returns true.
+### With another location library
+
+Give `start()` an object with `setRegions`, and pass crossings to `handleEvent`:
+
+```ts
+await tappd.geofencing.start({
+  // Watch exactly these regions, replacing the previous ones. Use g.id as the region ID.
+  async setRegions(regions) {
+    await myLibrary.removeAll();
+    for (const g of regions) {
+      // Watch entries and exits of every region, whatever g.triggers says.
+      await myLibrary.add({
+        id: g.id, latitude: g.latitude, longitude: g.longitude, radius: g.radius,
+        notifyOnEnter: true, notifyOnExit: true,
+      });
+    }
+  },
+  // Optional: with a position, Tappd returns the nearest geofences.
+  async currentPosition() {
+    return myLibrary.lastKnownPosition(); // { latitude, longitude } or null
+  },
+});
+
+myLibrary.onCrossing((e) => tappd.geofencing.handleEvent(e.id, e.entered ? 'enter' : 'exit'));
+```
+
+The SDK needs both crossings to know when a new visit starts. It sends only the ones the geofence records. If your library detects dwell itself (Android), you can pass `'dwell'` too; the SDK sends each dwell once.
+
+### Good to know
+
+* If your app follows the device's location, pass it on with `tappd.geofencing.updatePosition({ latitude, longitude })`, and the SDK fetches again when it needs to.
+* Call `tappd.geofencing.stop()` when the customer turns location off.
+* On Android, crossings stop if the customer force stops the app, and start again the next time they open it.
+* The SDK sends a dwell when its time is up while the app is open. Otherwise it sends the dwell at the exit, or the next time the app opens, with the time the dwell was reached.
+* Tappd ignores a repeat of the same crossing within a minute, and applies the cooldown set on the geofence.
+* To manage regions and dwell yourself, use the lower-level `tappd.getGeofences(position)`, `shouldRefreshGeofences(...)` and `tappd.reportGeofenceEvent(id, trigger, position, at)`.
 
 ## Live Activities (iOS)
 

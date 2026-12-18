@@ -23,6 +23,7 @@ import {
   type IamGameBlockType,
   type IamGameResult,
 } from './iamGames';
+import { TappdGeofencing } from './geofences';
 import type { GeofenceTrigger, LatLng, TappdGeofenceList } from './geofences';
 import { LIVE_ACTIVITY_EVENTS, pendingKey, type LiveActivityEndedEvent, type LiveActivityTokenEvent } from './liveActivities';
 export interface TappdConfig {
@@ -73,6 +74,12 @@ interface ScreenTracker {
 }
 
 export class TappdSDK {
+  /**
+   * Geofencing: start it with a monitor for your location library (for example
+   * `createExpoGeofenceMonitor(Location)`) and the SDK keeps the nearest geofences watched
+   * and reports entries, exits and dwells.
+   */
+  public readonly geofencing: TappdGeofencing;
   private appId: string;
   private apiUrl: string;
   private autoTrack: boolean;
@@ -141,6 +148,13 @@ export class TappdSDK {
     registerIamGameClient({
       play: (messageId, gameType) => this.playInAppGame(messageId, gameType),
       track: (messageId, eventType, metadata) => this.trackMessageEvent(messageId, eventType, metadata),
+    });
+
+    this.geofencing = new TappdGeofencing({
+      storage: AsyncStorage,
+      fetch: (position) => this.getGeofences(position),
+      report: (id, trigger, position, at) => this.reportGeofenceEvent(id, trigger, position, at),
+      log: (...args: any[]) => this.log(...args),
     });
 
     // Initialize asynchronously
@@ -326,6 +340,8 @@ export class TappdSDK {
         
         // Update activity for message polling
         this.updateActivity();
+
+        this.geofencing.onForeground();
         
         if (this.autoTrack) {
           await this.track('app.foreground', {});
@@ -334,6 +350,7 @@ export class TappdSDK {
         // App went to background - stop polling
         this.log('[Tappd SDK] App backgrounded - stopping polling');
         this.stopMessagePolling();
+        this.geofencing.onBackground();
         
         if (this.autoTrack) {
           await this.track('app.background', {});
@@ -1016,6 +1033,8 @@ export class TappdSDK {
    * Cleanup (call when app is closing)
    */
   cleanup(): void {
+    this.geofencing.dispose();
+
     // Remove listeners
     if (this.appStateSubscription) {
       this.appStateSubscription.remove();
@@ -1329,10 +1348,14 @@ export class TappdSDK {
   /**
    * Reports a crossing your region monitoring detected. Tappd records geofence.entered,
    * geofence.exited or geofence.dwelled for the current user, which journeys and segments
-   * can use. Repeats within a minute are ignored, so reporting twice is harmless.
+   * can use. Repeats within a minute are ignored, so reporting twice is harmless. `at` is
+   * when it happened (default now). `tappd.geofencing` calls this for you; use it directly
+   * only if you watch regions and time dwell yourself.
    */
-  async reportGeofenceEvent(geofenceId: string, trigger: GeofenceTrigger, position?: LatLng): Promise<void> {
+  async reportGeofenceEvent(geofenceId: string, trigger: GeofenceTrigger, position?: LatLng, at?: Date): Promise<void> {
     try {
+      // A crossing can start the app before initialize() has loaded the IDs.
+      if (!this.anonymousId) this.anonymousId = await this.getOrCreateAnonymousId();
       this.checkAndRefreshSession();
       if (!this.session) this.startNewSession();
       const externalId = await this.getExternalId();
@@ -1345,7 +1368,7 @@ export class TappdSDK {
         sessionId: this.session?.sessionId,
         latitude: position?.latitude,
         longitude: position?.longitude,
-        timestamp: new Date().toISOString(),
+        timestamp: (at || new Date()).toISOString(),
       });
       this.log('[Tappd SDK] Geofence event reported:', trigger, geofenceId);
     } catch (error) {
@@ -2804,7 +2827,22 @@ export type { IamGameResult, IamDeliveredGame, IamGameBlockType, IamClipboardWri
 
 export default TappdSDK;
 
-export { distanceMeters, shouldRefreshGeofences } from './geofences';
-export type { GeofenceTrigger, LatLng, TappdGeofence, TappdGeofenceList } from './geofences';
+export {
+  distanceMeters,
+  shouldRefreshGeofences,
+  TappdGeofencing,
+  createExpoGeofenceMonitor,
+  defineExpoGeofenceTask,
+  EXPO_GEOFENCE_TASK,
+} from './geofences';
+export type {
+  GeofenceTrigger,
+  LatLng,
+  TappdGeofence,
+  TappdGeofenceList,
+  TappdGeofenceMonitor,
+  ExpoLocationModule,
+  ExpoTaskManagerModule,
+} from './geofences';
 export { LIVE_ACTIVITY_EVENTS } from './liveActivities';
 export type { LiveActivityTokenEvent, LiveActivityEndedEvent, LiveActivityTokenKind } from './liveActivities';

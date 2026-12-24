@@ -1007,8 +1007,11 @@ export class TappdSDK {
    */
   async reset(): Promise<void> {
     this.currentUserId = null;
-    this.anonymousId = null;
     this.screenTracker = null;
+    await AsyncStorage.multiRemove(['_tappd_anonymous_id', '_tappd_external_id', this.cacheKey]).catch(() => {});
+    // Start a new anonymous id before the new session, so the next person on this device is a
+    // new visitor and their events are recorded instead of rejected for having no identifier.
+    this.anonymousId = await this.getOrCreateAnonymousId();
     this.startNewSession();
     
     // Stop polling
@@ -1024,7 +1027,6 @@ export class TappdSDK {
     this.messageCache.clear();
     this.recentEvents.clear();
     this.eventTriggeredMessages.clear();
-    await AsyncStorage.multiRemove(['_tappd_anonymous_id', '_tappd_external_id', this.cacheKey]).catch(() => {});
     
     this.log('[Tappd SDK] Reset');
   }

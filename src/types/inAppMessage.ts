@@ -380,6 +380,20 @@ export interface InAppMessageConfig {
   closeButton?: boolean;
   showCloseButton?: boolean;
   showNavigationButtons?: boolean;
+  /** Designed page buttons (renderers/PageNav.tsx). Without it the classic buttons show. */
+  pageNavigation?: {
+    style?: 'buttons' | 'arrows_dots' | 'dots' | 'progress' | 'steps' | 'sides' | 'links' | 'hidden';
+    backLabel?: string;
+    nextLabel?: string;
+    doneLabel?: string;
+    firstPage?: 'hide' | 'disable';
+    lastPage?: 'done' | 'hide';
+    shape?: 'pill' | 'rounded' | 'square';
+    size?: 'sm' | 'md' | 'lg';
+    spaceAbove?: number;
+    colors?: { fill?: string; text?: string; outline?: string; ink?: string; dot?: string };
+    useBrand?: boolean;
+  };
   overlay?: boolean;
   overlayOpacity?: number;
   notificationAnimation?: NotificationAnimationDirection;

@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { BlockRendererComponent as BlockRenderer, isSoleFullHtmlDocumentBlock } from './BlockRenderer';
 import { IamGameProvider, type OnPlayGame } from './GameBlocks';
+import { IamPageNav, pageNavContentInset, pageNavStyleOf } from './PageNav';
 import type {
   InAppMessage,
   InAppMessageConfig,
@@ -567,7 +568,8 @@ function BannerRendererView({
           ))}
         </View>
       )}
-      <View style={styles.bannerContent}>
+      <IamPageNav part="top" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
+      <View style={[styles.bannerContent, pageNavContentInset(config)]}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bannerScroll}>
           {flow.map((block) => (
             <BlockRenderer key={block.id} block={block} {...h} />
@@ -589,7 +591,9 @@ function BannerRendererView({
           ))}
         </View>
       )}
-      {config.pages && config.pages.length > 1 && config.showNavigationButtons !== false && (
+      <IamPageNav part="bottom" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
+      <IamPageNav part="overlay" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
+      {config.pages && config.pages.length > 1 && config.showNavigationButtons !== false && !pageNavStyleOf(config) && (
         <View style={styles.bannerPageNavigation}>
           <TouchableOpacity
             style={[styles.navButton, pageIndex === 0 && styles.navButtonDisabled]}
@@ -720,17 +724,20 @@ function PopupRendererView({ message, onDismiss, onButtonClick, onFormSubmit, on
             edgeToEdge={soleFullHtml}
           >
             <IamCloseButton config={config} onPress={() => onDismiss(message._id)} />
+            <IamPageNav part="top" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
             <PartitionedScrollBody
               blocks={blocks}
               message={message}
               contentSized={!soleFullHtml}
               maxScrollHeight={soleFullHtml ? undefined : SCREEN_HEIGHT * 0.72}
-              scrollStyle={soleFullHtml ? { flex: 1, padding: 0 } : { padding: scrollPad }}
+              scrollStyle={soleFullHtml ? { flex: 1, padding: 0 } : { padding: scrollPad, ...(pageNavContentInset(config) || {}) }}
               onButtonClick={onButtonClick}
               onFormSubmit={onFormSubmit}
               edgeToEdgeHtml={soleFullHtml}
             />
-            {!soleFullHtml && config.pages && config.pages.length > 1 && config.showNavigationButtons !== false && (() => {
+            <IamPageNav part="bottom" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
+            <IamPageNav part="overlay" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
+            {!soleFullHtml && config.pages && config.pages.length > 1 && config.showNavigationButtons !== false && !pageNavStyleOf(config) && (() => {
               const pagesLength = config.pages.length;
               const lastPageIndex = pagesLength - 1;
               return (
@@ -834,17 +841,20 @@ function ModalRendererView({ message, onDismiss, onButtonClick, onFormSubmit, on
             edgeToEdge={soleFullHtml}
           >
             <IamCloseButton config={config} onPress={() => onDismiss(message._id)} />
+            <IamPageNav part="top" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
             <PartitionedScrollBody
               blocks={blocks}
               message={message}
               contentSized={!soleFullHtml}
               maxScrollHeight={soleFullHtml ? undefined : SCREEN_HEIGHT * 0.72}
-              scrollStyle={soleFullHtml ? { flex: 1, padding: 0 } : { padding: scrollPad }}
+              scrollStyle={soleFullHtml ? { flex: 1, padding: 0 } : { padding: scrollPad, ...(pageNavContentInset(config) || {}) }}
               onButtonClick={onButtonClick}
               onFormSubmit={onFormSubmit}
               edgeToEdgeHtml={soleFullHtml}
             />
-            {!soleFullHtml && config.pages && config.pages.length > 1 && config.showNavigationButtons !== false && (() => {
+            <IamPageNav part="bottom" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
+            <IamPageNav part="overlay" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
+            {!soleFullHtml && config.pages && config.pages.length > 1 && config.showNavigationButtons !== false && !pageNavStyleOf(config) && (() => {
               const pagesLength = config.pages.length;
               const lastPageIndex = pagesLength - 1;
               return (
@@ -909,7 +919,7 @@ function FullScreenRendererView({ message, onDismiss, onButtonClick, onFormSubmi
     >
       <IamCloseButton config={config} onPress={() => onDismiss(message._id)} />
 
-      {!soleFullHtml && config.pages && config.pages.length > 1 && config.showNavigationButtons !== false && (() => {
+      {!soleFullHtml && config.pages && config.pages.length > 1 && config.showNavigationButtons !== false && !pageNavStyleOf(config) && (() => {
         const pagesLength = config.pages.length;
         const lastPageIndex = pagesLength - 1;
         return (
@@ -940,16 +950,19 @@ function FullScreenRendererView({ message, onDismiss, onButtonClick, onFormSubmi
         );
       })()}
 
+      <IamPageNav part="top" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
       <PartitionedScrollBody
         blocks={blocks}
         message={message}
         scrollStyle={
-          soleFullHtml ? { flex: 1, padding: 0 } : { flex: 1, padding: scrollPad }
+          soleFullHtml ? { flex: 1, padding: 0 } : { flex: 1, padding: scrollPad, ...(pageNavContentInset(config) || {}) }
         }
         onButtonClick={onButtonClick}
         onFormSubmit={onFormSubmit}
         edgeToEdgeHtml={soleFullHtml}
       />
+      <IamPageNav part="bottom" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} bottomPad={24} />
+      <IamPageNav part="overlay" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
     </View>
   );
 
@@ -1086,16 +1099,19 @@ function NotificationRendererView({
       <View style={rootAlign} pointerEvents="box-none">
         <Animated.View style={[notificationCardStyle, { transform: slideTransform }]}>
           <IamCloseButton config={config} onPress={() => onDismiss(message._id)} />
+          <IamPageNav part="top" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
           <PartitionedScrollBody
             blocks={blocks}
             message={message}
             contentSized
             maxScrollHeight={SCREEN_HEIGHT * 0.72 - cardPad * 2}
-            scrollStyle={{ padding: resolveIamScrollPaddingPx() }}
+            scrollStyle={{ padding: resolveIamScrollPaddingPx(), ...(pageNavContentInset(config) || {}) }}
             onButtonClick={onButtonClick}
             onFormSubmit={onFormSubmit}
           />
-          {config.pages && config.pages.length > 1 && config.showNavigationButtons !== false && (() => {
+          <IamPageNav part="bottom" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
+          <IamPageNav part="overlay" config={config} pageIndex={pageIndex} messageId={message._id} onNavigatePage={onNavigatePage} onDismiss={onDismiss} />
+          {config.pages && config.pages.length > 1 && config.showNavigationButtons !== false && !pageNavStyleOf(config) && (() => {
             const pagesLength = config.pages.length;
             const lastPageIndex = pagesLength - 1;
             return (

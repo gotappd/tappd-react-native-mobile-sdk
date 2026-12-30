@@ -18,6 +18,15 @@ import {
 } from './attributionStore';
 import { sortInAppMessagesByPriority } from './iamDisplayPriority';
 import {
+  emptyPacingState,
+  normalizePacingMode,
+  parsePacingState,
+  pickPacedMessage,
+  recordPacedMessage,
+  touchPacing,
+  type IamPacingState,
+} from './iamPacing';
+import {
   parsePlayResponse,
   registerIamGameClient,
   type IamGameBlockType,
@@ -116,6 +125,9 @@ export class TappdSDK {
   private shownMessages: Set<string> = new Set();
   private shownMessagesLoaded: boolean = false;
   private shownMessagesKey = '_tappd_shown_messages';
+  private pacing: IamPacingState = emptyPacingState();
+  private pacingLoaded: boolean = false;
+  private pacingKey = '_tappd_iam_pacing';
   private recentEvents: Map<string, number> = new Map(); // eventName -> timestamp (for event triggers)
   private eventTriggeredMessages: Map<string, Set<string>> = new Map(); // eventName -> Set of messageIds waiting for this event
   private messageRenderCallback: ((message: any) => void) | null = null;
@@ -317,6 +329,42 @@ export class TappdSDK {
     if (this.session) {
       this.session.lastActivityAt = Date.now();
     }
+    this.touchPacingSession();
+  }
+
+  /** Reads the in-app pacing state once, before the first message can show. */
+  private async loadPacing(): Promise<void> {
+    if (this.pacingLoaded) return;
+    try {
+      const saved = parsePacingState(await AsyncStorage.getItem(this.pacingKey));
+      if (!this.pacingLoaded) this.pacing = saved;
+    } catch (error) {
+      this.log('[Tappd SDK] Failed to load in-app pacing:', error);
+    }
+    if (this.pacingLoaded) return;
+    this.pacingLoaded = true;
+    this.touchPacingSession();
+  }
+
+  private writePacing(state: IamPacingState): void {
+    if (state === this.pacing) return;
+    this.pacing = state;
+    AsyncStorage.setItem(this.pacingKey, JSON.stringify(state)).catch((error) => {
+      this.log('[Tappd SDK] Failed to save in-app pacing:', error);
+    });
+  }
+
+  /** Activity for in-app pacing: keeps its session going across restarts, or starts a new one. */
+  private touchPacingSession(): void {
+    if (!this.pacingLoaded) return;
+    this.writePacing(touchPacing(this.pacing, Date.now(), this.sessionTimeout * 60 * 1000));
+  }
+
+  /** The API sends the workspace's setting with the messages. Older APIs don't: keep what we have. */
+  private applyPacingMode(raw: unknown): void {
+    if (raw == null) return;
+    const mode = normalizePacingMode(raw);
+    if (this.pacing.mode !== mode) this.writePacing({ ...this.pacing, mode });
   }
 
   /**
@@ -654,6 +702,8 @@ export class TappdSDK {
       this.cleanOldEvents();
       
       // Handle personalized in-app messages returned from trackEvent
+      await this.loadPacing();
+      this.applyPacingMode(response?.data?.inAppPacing);
       if (response?.data?.inAppMessages && Array.isArray(response.data.inAppMessages)) {
         this.log(`[Tappd SDK] Received ${response.data.inAppMessages.length} personalized message(s) from event tracking`);
         
@@ -1013,6 +1063,10 @@ export class TappdSDK {
     // new visitor and their events are recorded instead of rejected for having no identifier.
     this.anonymousId = await this.getOrCreateAnonymousId();
     this.startNewSession();
+    // The next person starts with nothing shown; the workspace's setting stays.
+    await this.loadPacing();
+    this.writePacing(emptyPacingState(this.pacing.mode));
+    this.touchPacingSession();
     
     // Stop polling
     this.stopMessagePolling();
@@ -1837,6 +1891,8 @@ export class TappdSDK {
 
       const result = await response.json();
       const messages = result.data?.messages || [];
+      await this.loadPacing();
+      this.applyPacingMode(result.data?.inAppPacing);
       
       // Filter out expired messages (API should already filter, but double-check)
       const now = new Date();
@@ -1919,6 +1975,7 @@ export class TappdSDK {
     try {
       // Ensure we have loaded the set of already-shown messages
       await this.loadShownMessages();
+      await this.loadPacing();
 
       const forceDisplay = options?.forceDisplay === true;
       const isTest = message.isTest === true;
@@ -1984,6 +2041,13 @@ export class TappdSDK {
         this.log('[Tappd SDK] Error saving shown messages:', error);
       });
 
+      // Uses up a turn in this session (tests don't)
+      if (!isTest) {
+        this.writePacing(
+          recordPacedMessage(this.pacing, message, Date.now(), Array.from(this.messageCache.values())),
+        );
+      }
+
       // Track viewed event
       await this.trackMessageEvent(message._id, 'viewed', {});
 
@@ -2015,8 +2079,22 @@ export class TappdSDK {
     });
 
     if (candidates.length === 0) return null;
-    const sorted = sortInAppMessagesByPriority(candidates);
-    return sorted[0] || null;
+    return this.takePacedTurn(candidates);
+  }
+
+  /**
+   * The message whose turn it is: highest priority first, within what the workspace's in-app
+   * pacing setting allows this session (see iamPacing.ts).
+   */
+  private takePacedTurn(candidates: any[]): any | null {
+    const { message, state } = pickPacedMessage(
+      sortInAppMessagesByPriority(candidates),
+      this.pacing,
+      Date.now(),
+      (eventName) => this.recentEvents.get(eventName),
+    );
+    this.writePacing(state);
+    return message;
   }
 
   /**
@@ -2079,6 +2157,7 @@ export class TappdSDK {
 
     try {
       await this.loadShownMessages();
+      await this.loadPacing();
 
       if (this.activeMessageId) {
         this.log('[Tappd SDK] Display pending skipped — message already active:', this.activeMessageId);
@@ -2521,8 +2600,8 @@ export class TappdSDK {
 
     // Display highest-priority waiting message (one-at-a-time queue)
     if (messagesToDisplay.length > 0 && !this.activeMessageId) {
-      const sorted = sortInAppMessagesByPriority(messagesToDisplay);
-      await this.displayInAppMessage(sorted[0]);
+      const next = this.takePacedTurn(messagesToDisplay);
+      if (next) await this.displayInAppMessage(next);
     }
 
     // Remove displayed messages from waiting list
